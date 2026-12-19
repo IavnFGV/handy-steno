@@ -1,10 +1,11 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace HandySteno.Overlay;
 
@@ -12,15 +13,25 @@ internal sealed class DesktopFlight : Window
 {
     private const int NoActivate = 0x08000000, Transparent = 0x20, ToolWindow = 0x80;
     private const int ExtendedStyle = -20, NoFocus = 0x0010;
+    private const double PlaySeconds = .42, GatherSeconds = .45;
     private readonly Canvas canvas = new();
     private bool displayChanged;
+
+    private void DisplayChanged() => displayChanged = true;
     private static DesktopFlight? active;
+    private static readonly Dictionary<Window, PreparedFlight> prepared = new();
+    // Only the window's picture and place: a layer made ahead was never closed by WPF and kept the program alive.
+    private sealed record PreparedFlight(Rect Bounds, Rect? Sign, ImageSource? Preview, long PreparedAt, DispatcherTimer Expiry, DependencyPropertyChangedEventHandler Visibility,
+        EventHandler Closed, DpiChangedEventHandler Dpi);
+
     internal static bool Flying => active != null;
+    /// <summary>Layers not closed yet, for the demo: each one is a hidden window.</summary>
+    internal static int Layers { get; private set; }
     private readonly MenuIconView menuIcon = new();
     private readonly Border panel = new() { CornerRadius = new(14), BorderThickness = new(1) };
     private readonly RaySign daisy = new() { Width = 48, Height = 48, State = new() { Count = 24 } };
 
-    private DesktopFlight()
+    private DesktopFlight(System.Drawing.Rectangle bounds)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -31,25 +42,70 @@ internal sealed class DesktopFlight : Window
         ResizeMode = ResizeMode.NoResize;
         Focusable = false;
         IsHitTestVisible = false;
-        Left = SystemParameters.VirtualScreenLeft;
-        Top = SystemParameters.VirtualScreenTop;
-        Width = SystemParameters.VirtualScreenWidth;
-        Height = SystemParameters.VirtualScreenHeight;
+        Width = Height = 1;
         Content = canvas;
+        Layers++;
+        Closed += (_, _) => Layers--;
         panel.SetResourceReference(Border.BackgroundProperty, "Surface");
         panel.SetResourceReference(Border.BorderBrushProperty, "Line");
         canvas.Children.Add(panel);
         canvas.Children.Add(daisy);
         canvas.Children.Add(menuIcon);
         menuIcon.Visibility = Visibility.Collapsed;
-        DpiChanged += (_, _) => displayChanged = true;
+        DpiChanged += (_, _) => DisplayChanged();
         SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(this).Handle;
             SetWindowLong(handle, ExtendedStyle, GetWindowLong(handle, ExtendedStyle) | NoActivate | Transparent | ToolWindow);
-            SetWindowPos(handle, new IntPtr(-1), GetSystemMetrics(76), GetSystemMetrics(77),
-                GetSystemMetrics(78), GetSystemMetrics(79), NoFocus);
+            // Move first so the final size uses the monitor's DPI.
+            SetWindowPos(handle, new IntPtr(-1), bounds.X, bounds.Y, 1, 1, NoFocus);
+            var dpi = VisualTreeHelper.GetDpi(this);
+            Width = bounds.Width / dpi.DpiScaleX;
+            Height = bounds.Height / dpi.DpiScaleY;
+            SetWindowPos(handle, new IntPtr(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, NoFocus);
+            ((HwndSource)PresentationSource.FromVisual(this)).AddHook((IntPtr _, int message, IntPtr _, IntPtr _, ref bool handled) =>
+            {
+                if (message == 0x007E) DisplayChanged(); // WM_DISPLAYCHANGE
+                return IntPtr.Zero;
+            });
         };
+    }
+
+    private static System.Drawing.Rectangle LayerBounds(IEnumerable<Rect> boxes, bool liftsSign = false) =>
+        FlightLayerBounds.Of(boxes.Select(r => System.Drawing.Rectangle.FromLTRB(
+            (int)Math.Floor(r.Left), (int)Math.Floor(r.Top), (int)Math.Ceiling(r.Right), (int)Math.Ceiling(r.Bottom))).ToArray(),
+            Native.FlightMonitors(), liftsSign);
+
+    private async Task RenderFrames(double seconds, Action<double> draw)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var watch = Stopwatch.StartNew();
+        var screen = Screen;
+        void Tick(object? sender, EventArgs e)
+        {
+            if (completion.Task.IsCompleted) return;
+            try
+            {
+                if (displayChanged || screen != Screen || !RayMotion.Current.Allows(RayRole.Morph))
+                {
+                    completion.TrySetResult();
+                    return;
+                }
+                var t = Math.Min(1, watch.Elapsed.TotalSeconds / seconds);
+                draw(t);
+                if (t >= 1) completion.TrySetResult();
+            }
+            catch (Exception error) { completion.TrySetException(error); }
+        }
+        void Finish(object? sender, EventArgs e) => completion.TrySetResult();
+        CompositionTarget.Rendering += Tick;
+        Closed += Finish;
+        try { await completion.Task; }
+        finally
+        {
+            CompositionTarget.Rendering -= Tick;
+            Closed -= Finish;
+        }
     }
 
     internal static Rect? ScreenBounds(FrameworkElement element) => element.IsVisible && PresentationSource.FromVisual(element) != null
@@ -77,7 +133,9 @@ internal sealed class DesktopFlight : Window
     internal static async Task Gather(IReadOnlyList<(Rect Bounds, ImageSource Image)> rings, FrameworkElement target)
     {
         if (rings.Count == 0 || RingBounds(target) is not { } destination || !RayMotion.Current.Allows(RayRole.Morph)) return;
-        var layer = new DesktopFlight();
+        var bounds = LayerBounds(rings.Select(r => r.Bounds).Append(destination));
+        if (bounds.IsEmpty) return;
+        var layer = new DesktopFlight(bounds);
         layer.panel.Visibility = layer.daisy.Visibility = Visibility.Collapsed;
         var images = rings.Select(r => new Image { Source = r.Image, Stretch = Stretch.Fill }).ToArray();
         foreach (var image in images) layer.canvas.Children.Add(image);
@@ -85,21 +143,21 @@ internal sealed class DesktopFlight : Window
         try
         {
             layer.Show();
+            layer.displayChanged = false;
             var end = layer.LocalBox(destination);
             var starts = rings.Select(r => layer.LocalBox(r.Bounds)).ToArray();
-            var watch = Stopwatch.StartNew();
-            while (RayMotion.Current.Allows(RayRole.Morph) && !layer.displayChanged)
+            for (var i = 0; i < images.Length; i++) SizeForFlight(images[i], starts[i]);
+            void Draw(double t)
             {
-                var t = Math.Min(1, watch.Elapsed.TotalSeconds / .45);
                 for (var i = 0; i < images.Length; i++)
                 {
                     Place(images[i], CallFinaleMotion.Gather(starts[i], end, t));
                     images[i].Opacity = CallFinaleMotion.Fade(t);
                 }
                 target.Opacity = 1 - CallFinaleMotion.Fade(t);
-                if (t >= 1) break;
-                await Task.Delay(16);
             }
+            Draw(0);
+            await layer.RenderFrames(GatherSeconds, Draw);
         }
         finally { target.Opacity = 1; layer.Close(); }
     }
@@ -115,12 +173,19 @@ internal sealed class DesktopFlight : Window
         finally { sign.Opacity = opacity; }
     }
 
-    internal static async Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false)
+    internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly);
+
+    private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
+        if (bounds.IsEmpty) return;
         if (active != null) active.displayChanged = true;
-        var layer = active = new DesktopFlight();
+        var layer = active = new DesktopFlight(bounds);
         if (preview != null) layer.panel.Background = new ImageBrush(preview) { Stretch = Stretch.Fill };
         if (panelOnly) layer.daisy.Visibility = Visibility.Collapsed;
         if (savedRing) layer.daisy.State = new() { Progress = 1 };
@@ -131,11 +196,11 @@ internal sealed class DesktopFlight : Window
             layer.menuIcon.Visibility = Visibility.Visible;
             layer.daisy.Visibility = Visibility.Collapsed;
         }
-        layer.Show();
-        layer.displayChanged = false;
-        if (savedRing && state != null) layer.daisy.State = state;
         try
         {
+            layer.Show();
+            layer.displayChanged = false;
+            if (savedRing && state != null) layer.daisy.State = state;
             var from = new Rect(layer.PointFromScreen(row.Value.TopLeft), layer.PointFromScreen(row.Value.BottomRight));
             var to = new Rect(layer.PointFromScreen(window.Value.TopLeft), layer.PointFromScreen(window.Value.BottomRight));
             var target = targetSign is { } sign
@@ -143,22 +208,22 @@ internal sealed class DesktopFlight : Window
                 : new Rect(to.X + 16, to.Y + 10, 32, 32);
             var origin = sourceSign is { } source
                 ? new Rect(layer.PointFromScreen(source.TopLeft), layer.PointFromScreen(source.BottomRight)) : from;
-            var watch = Stopwatch.StartNew();
-            var screen = Screen;
-            while (!layer.displayChanged && RayMotion.Current.Allows(RayRole.Morph) && screen == Screen)
+            SizeForFlight(layer.panel, Box(to));
+            SizeForFlight(layer.daisy, Box(target));
+            SizeForFlight(layer.menuIcon, Box(target));
+            void Draw(double t)
             {
-                var t = Math.Min(1, watch.Elapsed.TotalSeconds / .9);
                 layer.Draw(from, to, target, origin, reverse ? 1 - t : t);
                 if (savedRing)
                 {
                     layer.daisy.FlightRays = (Box(from), Box(to), Box(target), t);
                     layer.daisy.InvalidateVisual();
                 }
-                if (t >= 1) break;
-                await Task.Delay(16);
             }
+            Draw(0);
+            await layer.RenderFrames(PlaySeconds, Draw);
         }
-        finally { if (active == layer) active = null; layer.Close(); }
+        finally { reveal?.Invoke(); if (active == layer) active = null; layer.Close(); }
     }
 
     internal static MenuIconView? MenuSign(DependencyObject element)
@@ -172,28 +237,89 @@ internal sealed class DesktopFlight : Window
     internal static Rect? TrayBounds(System.Drawing.Rectangle? rect) => rect is { Width: > 0, Height: > 0 } r
         ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
 
-    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
-        Rect? sourceSign = null, Action? open = null)
+    internal static void ClearPrepared()
     {
-        if (from == null || !RayMotion.Current.Allows(RayRole.Morph))
+        foreach (var window in prepared.Keys.ToArray()) DropPrepared(window);
+    }
+
+    private static PreparedFlight? TakePrepared(Window window)
+    {
+        if (!prepared.Remove(window, out var ready)) return null;
+        ready.Expiry.Stop();
+        window.IsVisibleChanged -= ready.Visibility;
+        window.Closed -= ready.Closed;
+        window.DpiChanged -= ready.Dpi;
+        return ready;
+    }
+
+    private static void DropPrepared(Window window) => TakePrepared(window);
+
+    internal static void Prepare(Window window, FrameworkElement sign, Action open, Rect? from = null, Rect? sourceSign = null)
+    {
+        if (window.IsVisible || from == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        if (prepared.TryGetValue(window, out var previous) &&
+            FlightPreparation.IsFresh(previous.PreparedAt, Environment.TickCount64)) return;
+        DropPrepared(window);
+        var activated = window.ShowActivated;
+        if (!Native.Cloak(window, true)) return;
+        try
+        {
+            window.ShowActivated = false;
+            open();
+            window.UpdateLayout();
+            if (ScreenBounds(window) is not { } bounds) return;
+            var target = ScreenBounds(sign);
+            var preview = Capture(window, sign);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FlightPreparation.LifetimeMilliseconds) };
+            DependencyPropertyChangedEventHandler visibility = (_, _) => DropPrepared(window);
+            EventHandler closed = (_, _) => DropPrepared(window);
+            DpiChangedEventHandler dpi = (_, _) => DropPrepared(window);
+            timer.Tick += (_, _) => DropPrepared(window);
+            window.Hide();
+            prepared.Add(window, new(bounds, target, preview, Environment.TickCount64, timer, visibility, closed, dpi));
+            window.IsVisibleChanged += visibility;
+            window.Closed += closed;
+            window.DpiChanged += dpi;
+            timer.Start();
+        }
+        finally
+        {
+            if (window.IsVisible) window.Hide();
+            Native.Cloak(window, false);
+            window.ShowActivated = activated;
+        }
+    }
+
+    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
+        Rect? sourceSign = null, Action? open = null, bool refreshPreview = true)
+    {
+        var ready = TakePrepared(window);
+        if (ready != null && !FlightPreparation.IsFresh(ready.PreparedAt, Environment.TickCount64)) ready = null;
+        if (from == null || !RayMotion.Current.Allows(RayRole.Morph) || !Native.Cloak(window, true))
         {
             open?.Invoke();
             return;
         }
-        var opacity = window.Opacity;
-        var hit = window.IsHitTestVisible;
-        window.Opacity = 0;
-        window.IsHitTestVisible = false;
+        var revealed = false;
+        void Reveal()
+        {
+            if (revealed) return;
+            revealed = true;
+            Native.Cloak(window, false);
+            if (window.IsVisible) window.Activate();
+        }
         try
         {
             open?.Invoke();
             window.UpdateLayout();
             var bounds = ScreenBounds(window);
             var target = ScreenBounds(sign);
-            var preview = Capture(window, sign);
-            await Play(from, bounds, target, preview, icon: icon, sourceSign: sourceSign);
+            var preview = !refreshPreview && ready is { } cached &&
+                cached.Bounds == bounds && cached.Sign == target ? cached.Preview : Capture(window, sign);
+            if (bounds == null) return;
+            await PlayCore(from, bounds, target, preview, icon: icon, sourceSign: sourceSign, reveal: Reveal);
         }
-        finally { window.Opacity = opacity; window.IsHitTestVisible = hit; }
+        finally { Reveal(); }
     }
 
     internal static async Task Depart(Window window, FrameworkElement sign, Rect? to)
@@ -222,16 +348,24 @@ internal sealed class DesktopFlight : Window
 
     private static FlightBox Box(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
-    private static void Place(FrameworkElement element, FlightBox box)
+    private static void SizeForFlight(FrameworkElement element, FlightBox box)
     {
-        element.Width = box.Width;
-        element.Height = box.Height;
-        Canvas.SetLeft(element, box.X);
-        Canvas.SetTop(element, box.Y);
+        element.Width = Math.Max(1, box.Width);
+        element.Height = Math.Max(1, box.Height);
+        element.RenderTransform = new TransformGroup { Children = [new ScaleTransform(), new TranslateTransform()] };
     }
 
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
+    private static void Place(FrameworkElement element, FlightBox box)
+    {
+        var transforms = ((TransformGroup)element.RenderTransform).Children;
+        var scale = (ScaleTransform)transforms[0];
+        scale.ScaleX = box.Width / element.Width;
+        scale.ScaleY = box.Height / element.Height;
+        var translate = (TranslateTransform)transforms[1];
+        translate.X = box.X;
+        translate.Y = box.Y;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]

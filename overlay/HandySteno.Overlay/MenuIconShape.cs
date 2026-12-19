@@ -23,6 +23,46 @@ internal static class MenuIconShape
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 
+    internal static double InkAngle(int index, int count) =>
+        RaySignShape.RingAngle(RaySignShape.LogoBars, index * RaySignShape.LogoBars / (count - 1));
+
+    internal static RayStroke[] Frame(MenuIcon icon, double morph, SignLife life)
+    {
+        if (life.Strength == 0 && morph == 0) return Strokes(icon);
+        if (life.Strength == 0 && morph == 1) return RaySignShape.Ring(RaySignShape.LogoBars);
+        var ring = RaySignShape.Ring(RaySignShape.LogoBars);
+        var shape = Strokes(icon);
+        if (life.Strength > 0)
+        {
+            var strength = MenuIconMorph.Ease(life.Strength);
+            var angle = RaySignShape.TailAngle + life.Phase * Math.Tau;
+            var turn = Math.IEEERemainder(life.Phase * Math.Tau, Math.Tau) * strength;
+            Extend(ring, RaySignShape.TailAngle + turn, strength * .055);
+            Extend(shape, angle, strength * .045);
+
+            // The tail keeps its slot (and ink) as it travels around the ring.
+            var tail = ring[^1];
+            ring[^1] = tail with
+            {
+                X = tail.X * Math.Cos(turn) - tail.Y * Math.Sin(turn),
+                Y = tail.X * Math.Sin(turn) + tail.Y * Math.Cos(turn),
+                Angle = tail.Angle + turn,
+            };
+        }
+        return morph == 1 ? ring : morph == 0 ? shape : MenuIconMorph.Frame(shape, ring, morph);
+    }
+
+    private static void Extend(RayStroke[] strokes, double angle, double amplitude)
+    {
+        for (var i = 0; i < strokes.Length - 1; i++)
+        {
+            var stroke = strokes[i];
+            var position = Math.Atan2(stroke.X, -stroke.Y);
+            var wave = Math.Pow(.5 + .5 * Math.Cos(position - angle), 4);
+            strokes[i] = stroke with { Half = stroke.Half + amplitude * wave };
+        }
+    }
+
     private static RayStroke[] Record()
     {
         var strokes = new RayStroke[RaySignShape.LogoBars + 1];

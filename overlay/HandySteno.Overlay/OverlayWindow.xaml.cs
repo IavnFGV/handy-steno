@@ -138,10 +138,12 @@ public partial class OverlayWindow : Window
         faultTimer.Tick += (_, _) => ForgetFault();
         app.Privacy.Changed += Draw;
         app.ThemeChanged += Draw;
+        app.ThemeChanged += DesktopFlight.ClearPrepared;
         RayMotion.Current.Changed += () =>
         {
             if (!RayMotion.Current.Allows(RayRole.Morph))
             {
+                DesktopFlight.ClearPrepared();
                 meeting?.FinishMotion();
                 FinishBarMotion();
                 if (client.Phase == Phase.Saving) Draw();
@@ -223,6 +225,8 @@ public partial class OverlayWindow : Window
 
     private void Draw()
     {
+        DrawUpdateDots();
+        DesktopFlight.ClearPrepared();
         DrawTray();
         sound.Follow();
         if (client.Busy && !client.Past) hadCall = true;
@@ -299,10 +303,6 @@ public partial class OverlayWindow : Window
         Announce.Changed(LoadingText, phase == Phase.Saving ? "saving" : "", ref loadingTold); // a key, not the text with its percent
         Feed.Draw(Loading.Visibility == Visibility.Visible);
         var newer = support.Updates.State == UpdateState.Available;
-        Show(NewDot, newer);
-        var settingsName = newer ? "Настройки, есть обновление" : "Настройки";
-        SettingsButton.ToolTip = settingsName;
-        AutomationProperties.SetName(SettingsButton, settingsName);
         Show(VersionButton, idle);
         Show(AllRecordsButton, !idle || !prepared);
         Show(CallsPanel, client.Recordings != null);
@@ -709,7 +709,7 @@ public partial class OverlayWindow : Window
 
     private TrayState DescribeTray() => TrayState.Describe(Idle ? Phase.Idle : client.Phase, client.CoreLost, Recording,
         StartButton.IsEnabled && Chosen(MicBox) != null && Chosen(SystemBox) != null && preparation is not { Ready: false },
-        !AnyWindowVisible, closing);
+        closing);
 
     private ShownWindows ShownNow => new(IsVisible && WindowState != WindowState.Minimized,
         minutes is { IsVisible: true, WindowState: not WindowState.Minimized },
@@ -741,7 +741,6 @@ public partial class OverlayWindow : Window
         if (closing || client.Installing) return;
         switch (action)
         {
-            case TrayAction.ToggleWindow: ToggleHidden(); break;
             case TrayAction.Prepare:
                 if (client.Busy) { ShowFromTray(); if (bar) SetBar(false); break; }
                 var newCall = !IsVisible || WindowState == WindowState.Minimized;
@@ -750,13 +749,13 @@ public partial class OverlayWindow : Window
                 {
                     ShowFromTray();
                     PrepareAgain(this, new RoutedEventArgs());
-                });
+                }, refreshPreview: !Idle || bar);
                 break;
             case TrayAction.Records:
                 var library = Minutes();
                 var newLibrary = !library.IsVisible || library.WindowState == WindowState.Minimized;
                 await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, MenuIcon.Records, sign,
-                    () => OpenMinutes(calls: true));
+                    () => OpenMinutes(calls: true), refreshPreview: !library.ShowingCalls);
                 break;
             case TrayAction.Start:
                 ShowFromTray();
@@ -768,11 +767,21 @@ public partial class OverlayWindow : Window
         }
     }
 
+    private void DrawUpdateDots()
+    {
+        var newer = support.Updates.State == UpdateState.Available;
+        MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+        minutes?.SetUpdateDot(newer);
+        trayMenu?.SetUpdateDot(newer);
+    }
+
     private void ShowTrayMenu()
     {
         if (trayMenu is null)
         {
             trayMenu = new TrayMenu();
+            trayMenu.SetUpdateDot(support.Updates.State == UpdateState.Available);
+            trayMenu.Preparing += (action, from, sign) => app.Guard(() => PrepareTray(action, from, sign));
             trayMenu.Chosen += (action, from, sign) => app.Guard(() => FromTray(action, from, sign));
             trayMenu.Settings += (from, sign) => app.Guard(() => OpenSettingsFromTray(from, sign));
         }
@@ -780,13 +789,34 @@ public partial class OverlayWindow : Window
         trayMenu.Show(DescribeTray(), tray?.Bounds() ?? demoTrayPlace);
     }
 
+    private void PrepareTray(TrayAction action, Rect? from, Rect? sign)
+    {
+        if (closing || client.Installing || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        switch (action)
+        {
+            case TrayAction.Settings:
+                DesktopFlight.Prepare(settings, settings.HeaderSign,
+                    () => settings.Preview(minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? minutes : this), from, sign);
+                break;
+            case TrayAction.Records:
+                var library = Minutes();
+                DesktopFlight.Prepare(library, library.LibrarySign, library.Show, from, sign);
+                break;
+            case TrayAction.Prepare when !client.Busy:
+                DesktopFlight.Prepare(this, HeaderSign, Show, from, sign);
+                break;
+        }
+    }
+
     private async void OpenSettingsFromTray(Rect? from, Rect? sign)
     {
         if (closing || client.Installing) return;
         var wasVisible = settings.IsVisible;
+        var owner = minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? (Window)minutes : this;
+        var section = support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording;
         await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : from, MenuIcon.Settings, sign,
-            () => settings.Open(minutes is { IsVisible: true } ? minutes : this, SettingsButton,
-                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, false));
+            () => settings.Open(owner, SettingsButton, section, false),
+            refreshPreview: settings.Navigation.SelectedIndex != (int)section);
     }
 
     // Transition 2: the models are there, the download window flies into the tray and the records open.
@@ -857,22 +887,29 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private MinutesWindow Minutes() => minutes ??= new MinutesWindow(client, sound, files,
-        button => OpenSettings(button, SettingsSection.Minutes), () => starting)
+    private MinutesWindow Minutes() => minutes ??= CreateMinutes();
+
+    private MinutesWindow CreateMinutes()
     {
-        PrepareCall = () =>
+        var window = new MinutesWindow(client, sound, files,
+            button => OpenSettings(button, SettingsSection.Minutes), () => starting)
         {
-            ShowFromTray();
-            prepareSource = () => minutes is { IsVisible: true } m ? DesktopFlight.ScreenBounds(m.NewCallButton) : null;
-            if (client.Busy) { if (bar) SetBar(false); }
-            else PrepareAgain(this, new RoutedEventArgs());
-        },
-        RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
-        VisibilityChanged = DrawTray,
-        TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
-        SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
-            ? SettingsSection.Update : SettingsSection.Recording),
-    };
+            PrepareCall = () =>
+            {
+                ShowFromTray();
+                prepareSource = () => minutes is { IsVisible: true } m ? DesktopFlight.ScreenBounds(m.NewCallButton) : null;
+                if (client.Busy) { if (bar) SetBar(false); }
+                else PrepareAgain(this, new RoutedEventArgs());
+            },
+            RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
+            VisibilityChanged = DrawTray,
+            TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
+            SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
+                ? SettingsSection.Update : SettingsSection.Recording),
+        };
+        window.SetUpdateDot(support.Updates.State == UpdateState.Available);
+        return window;
+    }
 
     private void ShowSavingRing(IReadOnlyList<(Rect Bounds, ImageSource Image)> rings)
     {
@@ -1038,6 +1075,7 @@ public partial class OverlayWindow : Window
         var wasVisible = settings.IsVisible;
         var start = DesktopFlight.ScreenBounds(from);
         var icon = DesktopFlight.MenuSign(from);
+        icon?.Hover?.Reset();
         var sign = icon == null ? null : DesktopFlight.ScreenBounds(icon);
         await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : start,
             icon?.Icon ?? (section == SettingsSection.Feedback ? MenuIcon.Write : MenuIcon.Settings), sign,
@@ -1285,6 +1323,7 @@ public partial class OverlayWindow : Window
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => trayMenu?.Close());
+        app.Guard(DesktopFlight.ClearPrepared); // A hidden prepared layer would keep the program alive.
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);

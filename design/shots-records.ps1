@@ -104,9 +104,9 @@ try {
         $env:LOCALAPPDATA = $data; $env:HANDY_STENO_THEME = $theme; $env:TEMP = $env:TMP = $work
         $process = Start-Process -FilePath (Join-Path $app 'HandySteno.exe') -ArgumentList '--demo' -PassThru
         try {
-            $records = Find-Window $process 'Открыть файл'
+            $records = Find-Window $process 'Добавить файлы'
             Start-Sleep -Seconds 2
-            Push-Button $records 'Записать звонок'
+            Push-Button $records 'Начать стенограмму'
             $call = Find-Window $process 'Начать запись'
             # The first call is saved, so the list has something in it.
             Push-Button $call 'Начать запись'
@@ -116,14 +116,14 @@ try {
             # The saved call opens in the records window: back to the list.
             $shown = Find-Window $process 'Все записи'
             Push-Button $shown 'Все записи'
-            $records = Find-Window $process 'Открыть файл'
-            Push-Button $records 'Записать звонок'
+            $records = Find-Window $process 'Добавить файлы'
+            Push-Button $records 'Начать стенограмму'
             $call = Find-Window $process 'Начать запись'
             Push-Button $call 'Начать запись'
             Start-Sleep -Seconds 15
             Push-Button $call 'Все записи'
             Start-Sleep -Seconds 3
-            $records = Find-Window $process 'Открыть файл'
+            $records = Find-Window $process 'Добавить файлы'
             Save-Window $records "records-live-$theme"
         } finally { if (-not $process.HasExited) { $process.Kill() } }
     }

@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="18,12,18,6">
-            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenFile" Content="Открыть файл" Style="{StaticResource Primary}"
+            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenFile" Content="Добавить файлы" Style="{StaticResource Primary}"
                     Padding="16,0" ToolTip="Расшифровать готовые записи: аудио и видео, можно несколько сразу. Файлы можно и перетащить сюда"/>
             <WrapPanel x:Name="Filters" VerticalAlignment="Center"/>
         </DockPanel>

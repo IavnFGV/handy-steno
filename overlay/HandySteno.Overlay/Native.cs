@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -61,6 +61,32 @@ internal static class Native
     /// <summary>False when the point is on a monitor that is no longer connected.</summary>
     public static bool OnScreen(Point pixel) => MonitorFromPoint(new NativePoint((int)pixel.X, (int)pixel.Y), 0) != IntPtr.Zero;
 
+    internal static bool Cloak(Window window, bool cloak)
+    {
+        var handle = cloak ? new WindowInteropHelper(window).EnsureHandle() : new WindowInteropHelper(window).Handle;
+        var value = cloak ? 1 : 0;
+        return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    internal static IReadOnlyList<(System.Drawing.Rectangle Screen, System.Drawing.Rectangle Work, double Scale)> FlightMonitors()
+    {
+        var monitors = new List<(System.Drawing.Rectangle, System.Drawing.Rectangle, double)>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                var scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1;
+                monitors.Add((info.Screen.Rectangle, info.Work.Rectangle, scale));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return monitors;
+    }
+
     /// <summary>Whether the middle of this header, in units of WPF, is on some monitor.</summary>
     public static bool Reachable(Rect header)
     {
@@ -96,14 +122,14 @@ internal static class Native
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, place.Width, place.Height, noZOrder | noActivate);
     }
 
-    /// <summary>Puts the menu next to the icon near the clock, in pixels of the icon's monitor.</summary>
-    public static void PlaceOver(Window window, System.Drawing.Rectangle icon)
+    /// <summary>Puts the menu next to the icon near the clock, in pixels of the icon's monitor. Returns the side it slides in from.</summary>
+    public static (double X, double Y) PlaceOver(Window window, System.Drawing.Rectangle icon)
     {
         const uint noZOrder = 0x0004, noActivate = 0x0010, noSize = 0x0001;
         var handle = new WindowInteropHelper(window).Handle;
         var monitor = MonitorFromPoint(new NativePoint(icon.X + icon.Width / 2, icon.Y + icon.Height / 2), 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) return;
+        if (!GetMonitorInfo(monitor, ref info)) return (0, 16);
         // Move onto that monitor first, so WPF takes its DPI before the size is measured.
         if (MonitorFromWindow(handle, 2) != monitor)
             SetWindowPos(handle, IntPtr.Zero, icon.X, icon.Y, 0, 0, noZOrder | noActivate | noSize);
@@ -112,6 +138,7 @@ internal static class Native
         var size = new System.Drawing.Size((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale));
         var place = TrayMenuPlacement.Beside(icon, info.Work.Rectangle, size, (int)Math.Round(12 * scale));
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
+        return TrayMenuPlacement.Slide(icon, info.Work.Rectangle);
     }
 
     internal static void UseDemoTaskbar() => SetCurrentProcessExplicitAppUserModelID("HandySteno.Demo");
@@ -210,6 +237,9 @@ internal static class Native
     [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode)] private static extern int MessageBox(IntPtr window, string text, string title, uint kind);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+    private delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, IntPtr rect, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback callback, IntPtr data);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);

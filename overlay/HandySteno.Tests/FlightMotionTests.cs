@@ -1,5 +1,6 @@
 ﻿using HandySteno.Overlay;
 using Xunit;
+using System.Drawing;
 
 namespace HandySteno.Tests;
 
@@ -44,5 +45,32 @@ public sealed class FlightMotionTests
     public void NativeMenuRowUsesASquareSign()
     {
         Assert.Equal(new FlightBox(20, 200, 40, 40), FlightMotion.IconIn(new(20, 200, 180, 40)));
+    }
+
+    [Fact]
+    public void LayerIncludesAllEndpointsAndMarginOnOneMonitor()
+    {
+        Rectangle screen = new(0, 0, 1920, 1080), work = new(0, 0, 1920, 1040);
+        var layer = FlightLayerBounds.Of([new(100, 200, 60, 60), new(400, 100, 800, 600),
+            new(416, 110, 32, 32), new(80, 220, 24, 24)], [(screen, work, 1)], false);
+        Assert.Equal(new Rectangle(56, 76, 1168, 648), layer);
+    }
+
+    [Fact]
+    public void LayerClipsToTouchedWorkAreasAcrossNegativeCoordinates()
+    {
+        var layer = FlightLayerBounds.Of([new(-80, 1045, 24, 24), new(100, 800, 400, 260)],
+            [(new(-1920, 0, 1920, 1080), new(-1920, 0, 1920, 1040), 1),
+             (new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), 2),
+             (new(1920, 0, 1920, 1080), new(1920, 0, 1920, 1040), 1)], true);
+        Assert.Equal(new Rectangle(-104, 712, 628, 328), layer);
+    }
+
+    [Fact]
+    public void LayerOutsideAllMonitorsIsEmpty()
+    {
+        var layer = FlightLayerBounds.Of([new(3000, 200, 50, 50)],
+            [(new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), 1)], false);
+        Assert.Equal(Rectangle.Empty, layer);
     }
 }

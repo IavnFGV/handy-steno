@@ -28,6 +28,7 @@
     <Compile Include="..\HandySteno.Overlay\RaySignShape.cs" Link="RaySignShape.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuIconShape.cs" Link="MenuIconShape.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuIconMorph.cs" Link="MenuIconMorph.cs" />
+    <Compile Include="..\HandySteno.Overlay\SignMorph.cs" Link="SignMorph.cs" />
     <Compile Include="..\HandySteno.Overlay\RaySignMotion.cs" Link="RaySignMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\RayMotion.cs" Link="RayMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkMotion.cs" Link="MicMarkMotion.cs" />

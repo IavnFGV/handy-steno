@@ -76,8 +76,11 @@
                                 ToolTip="Закрыть, Esc" AutomationProperties.Name="Закрыть настройки">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
-                        <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="24" Height="24" Margin="14,0,0,0"/>
-                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        <Border DockPanel.Dock="Left" Width="28" Height="28" Margin="12,0,0,0" Background="Transparent"
+                                MouseEnter="HeaderSignEntered" MouseLeave="HeaderSignLeft">
+                            <local:MenuIconView x:Name="HeaderSignView" Icon="Settings" Morph="1" Width="24" Height="24"/>
+                        </Border>
+                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>
                 <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">

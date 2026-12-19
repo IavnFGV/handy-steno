@@ -43,4 +43,21 @@ public sealed class MenuIconMorphTests
         Assert.Equal(49, MenuIconMorph.Frame(MenuIconShape.Strokes(MenuIcon.Update), Sign, .4).Length);
         Assert.Equal(25, MenuIconMorph.Frame(MenuIconShape.Strokes(MenuIcon.Record), Sign, .4).Length);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void LivingRaysKeepTheirCountAndTail(double morph)
+    {
+        var still = MenuIconShape.Frame(MenuIcon.Settings, morph, default);
+        var live = MenuIconShape.Frame(MenuIcon.Settings, morph, new SignLife(.25, 1));
+        Assert.Equal(still.Length, live.Length);
+        Assert.Equal(RaySignShape.TailAngle, MenuIconShape.InkAngle(live.Length - 1, live.Length));
+        Assert.Equal(still[^1].Width, live[^1].Width);
+        Assert.Equal(still[^1].Half, live[^1].Half);
+        Assert.Equal(still[^1].Opacity, live[^1].Opacity);
+        Assert.Contains(live[..^1], ray => !still[..^1].Contains(ray));
+        if (morph == 1) Assert.NotEqual(still[^1].X, live[^1].X);
+        else Assert.Equal(still[^1], live[^1]);
+    }
 }

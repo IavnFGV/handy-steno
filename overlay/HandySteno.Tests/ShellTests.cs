@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Text.Json;
 using System.Threading.Channels;
 using AppSupport;
@@ -10,8 +10,8 @@ namespace HandySteno.Tests;
 
 public sealed class ShellTests
 {
-    private static TrayState Tray(Phase phase, bool lost = false, bool recording = false, bool canStart = true, bool hidden = false, bool closing = false) =>
-        TrayState.Describe(phase, lost, recording, canStart, hidden, closing);
+    private static TrayState Tray(Phase phase, bool lost = false, bool recording = false, bool canStart = true, bool closing = false) =>
+        TrayState.Describe(phase, lost, recording, canStart, closing);
 
     [Fact]
     public void MenuOpensPreparationEvenBeforeDevicesAreChosen()
@@ -33,8 +33,6 @@ public sealed class ShellTests
         Assert.Equal((TrayAction.None, "Ошибка сохранения"), Offer(Tray(Phase.SaveFailed)));
         Assert.Equal((TrayAction.Prepare, "Новая запись"), Offer(Tray(Phase.Done)));
         Assert.Equal((TrayAction.None, "Сохраняем запись…"), Offer(Tray(Phase.Live, recording: true, closing: true)));
-        Assert.Equal("Показать окно", Tray(Phase.Live, hidden: true).Window);
-        Assert.Equal("Скрыть окно", Tray(Phase.Live).Window);
 
         static (TrayAction, string) Offer(TrayState state) => (state.Action, state.Record);
     }

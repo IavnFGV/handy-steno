@@ -21,4 +21,15 @@ internal static class TrayMenuPlacement
         return new Rectangle(Math.Clamp(x, workArea.Left, workArea.Right - width),
             Math.Clamp(y, workArea.Top, workArea.Bottom - height), width, height);
     }
+
+    /// <summary>Like the flyouts of Windows 11: the menu slides in from the taskbar's side, in WPF units.</summary>
+    public static (double X, double Y) Slide(Rectangle icon, Rectangle workArea)
+    {
+        const double step = 16;
+        if (icon.Top >= workArea.Bottom - 1) return (0, step); // Taskbar below.
+        if (icon.Bottom <= workArea.Top + 1) return (0, -step); // Above.
+        if (icon.Left >= workArea.Right - 1) return (step, 0); // Right.
+        if (icon.Right <= workArea.Left + 1) return (-step, 0); // Left.
+        return (0, step); // The icon is in the overflow flyout, which opens over a bottom taskbar.
+    }
 }

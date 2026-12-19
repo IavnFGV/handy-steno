@@ -7,11 +7,15 @@
         ResizeMode="NoResize" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Key" Deactivated="Away"
         KeyboardNavigation.TabNavigation="Cycle">
-    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="8">
+    <Border x:Name="Card" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="8">
         <StackPanel>
             <DockPanel Margin="4,0,0,6">
                 <Button x:Name="SettingsButton" DockPanel.Dock="Right" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
-                    <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24"/>
+                    <Grid Width="24" Height="24">
+                            <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24"/>
+                            <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
+                                     VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                        </Grid>
                 </Button>
                 <local:RaySign x:Name="HeaderSign" Width="22" Height="22" Margin="0,0,8,0" IsHitTestVisible="False"
                                AutomationProperties.Name="Знак Стенографа"/>
@@ -30,16 +34,10 @@
                     <TextBlock x:Name="RecordText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <Button x:Name="RecordsButton" AutomationProperties.Name="Записи и файлы" HorizontalContentAlignment="Left" Click="Records" Margin="0,0,0,4">
+            <Button x:Name="RecordsButton" AutomationProperties.Name="Записи и файлы" HorizontalContentAlignment="Left" Click="Records">
                 <StackPanel Orientation="Horizontal">
                     <local:MenuIconView x:Name="RecordsIcon" Icon="Records" Width="24" Height="24" Margin="0,0,8,0"/>
                     <TextBlock Text="Записи и файлы" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button x:Name="WindowButton" HorizontalContentAlignment="Left" Click="ToggleWindow">
-                <StackPanel Orientation="Horizontal">
-                    <local:MenuIconView Icon="ShowCall" Width="24" Height="24" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="WindowText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
             <Separator Margin="4,6" Background="{DynamicResource Line}"/>

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Controls;
 
 namespace HandySteno.Overlay;
 
@@ -27,10 +28,45 @@ public sealed class MenuIconView : FrameworkElement
         nameof(Morph), typeof(double), typeof(MenuIconView),
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    private SignLife live;
+    internal SignLife Live
+    {
+        get => live;
+        set
+        {
+            if (live == value) return;
+            live = value;
+            InvalidateVisual();
+        }
+    }
+
     private readonly object? defaultInk;
+    internal RayHover? Hover { get; private set; }
+
+    internal static void UpdateDot(Button gear, FrameworkElement dot, bool newer)
+    {
+        dot.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
+        var name = newer ? "Настройки, есть новая версия" : "Настройки";
+        gear.ToolTip = name;
+        System.Windows.Automation.AutomationProperties.SetName(gear, name);
+    }
+
+    private void AttachHover()
+    {
+        if (Hover != null) return;
+        for (var parent = VisualTreeHelper.GetParent(this); parent != null; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is Button or ListBoxItem)
+            {
+                Hover = new RayHover(this, (FrameworkElement)parent);
+                break;
+            }
+        }
+    }
 
     public MenuIconView()
     {
+        Loaded += (_, _) => AttachHover();
         IsHitTestVisible = false;
         Focusable = false;
         SetResourceReference(InkProperty, "Ink");
@@ -57,9 +93,7 @@ public sealed class MenuIconView : FrameworkElement
         var record = useRecord ? TryFindResource("Record") as Brush ?? Brushes.Red : null;
         Brush body = record ?? Ink, tail = record ?? TailInk;
         var morph = Math.Clamp(Morph, 0, 1);
-        var strokes = morph == 1 ? RaySignShape.Ring(RaySignShape.LogoBars) : morph > 0
-            ? MenuIconMorph.Frame(MenuIconShape.Strokes(Icon), RaySignShape.Ring(RaySignShape.LogoBars), morph)
-            : MenuIconShape.Strokes(Icon);
+        var strokes = MenuIconShape.Frame(Icon, morph, Live);
         var eased = MenuIconMorph.Ease(morph);
         for (var i = 0; i < strokes.Length; i++)
         {
@@ -71,8 +105,7 @@ public sealed class MenuIconView : FrameworkElement
             var ink = isTail ? tail : body;
             if (morph > 0)
             {
-                var index = i * RaySignShape.LogoBars / (strokes.Length - 1);
-                var angle = RaySignShape.RingAngle(RaySignShape.LogoBars, index);
+                var angle = MenuIconShape.InkAngle(i, strokes.Length);
                 ink = Between(ink, RingInk(angle), eased);
             }
             var pen = new Pen(ink, Math.Max(1.5 - .5 * eased, s.Width * radius))

@@ -20,6 +20,14 @@ public sealed class UpdateChecker(AppInfo app, HttpMessageHandler? handler = nul
     public UpdateState State { get; private set; }
     public Release? Newest { get; private set; }
 
+    public void UseDemoRelease()
+    {
+        var version = app.Version with { Build = app.Version.Build + 1 };
+        Newest = new Release(version, "", null,
+            new Uri($"https://github.com/{app.Repo}/releases/tag/{version.Tag}"), DownloadAddress(app, version));
+        State = UpdateState.Available;
+    }
+
     public async Task CheckAsync()
     {
         if (State == UpdateState.Checking) return;

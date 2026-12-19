@@ -94,6 +94,7 @@ public partial class App : Application
         })));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+        if (demo) support.Updates.UseDemoRelease();
         if (menuShots == null) Guard(() => SetTaskbarMenu(demo));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {
@@ -143,6 +144,8 @@ public partial class App : Application
         var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show);
         first.Show();
         window = first;
+        // The call window closes last, after the call is saved: then the program ends, whatever hidden windows remain.
+        first.Closed += (_, _) => Shutdown();
         if (launch != LaunchAction.Show) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.FromTaskbar(launch));
         if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.MenuShots(menuShots));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
@@ -158,7 +161,7 @@ public partial class App : Application
         var records = TaskbarIcon(icons, MenuIcon.Records);
         foreach (var (title, command, icon) in new[]
         {
-            ("Записать звонок", "prepare", record),
+            ("Начать стенограмму", "prepare", record),
             ("Все записи", "records", records),
             ("Последняя запись", "recent", records),
         })

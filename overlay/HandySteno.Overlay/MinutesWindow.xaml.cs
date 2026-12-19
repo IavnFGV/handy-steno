@@ -126,6 +126,8 @@ public partial class MinutesWindow : Window
         DrawSize();
     }
 
+    internal bool ShowingCalls => calls && sheetProject == null;
+
     internal void Open(bool calls)
     {
         ShowPage(calls);
@@ -319,6 +321,8 @@ public partial class MinutesWindow : Window
         if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new(paths, []));
     }
     internal void FocusFileButton() => OpenFileButton.Focus();
+    internal void SetUpdateDot(bool newer) => MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+
     private void OpenSettings(object sender, RoutedEventArgs e) => SettingsOpening?.Invoke((Button)sender);
 
     internal void CloseForGood()
@@ -558,7 +562,7 @@ public partial class MinutesWindow : Window
         TitleText.Text = heading;
         Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
-        NewCallButton.Content = client.Busy ? "Показать звонок" : "Записать звонок";
+        NewCallButton.Content = client.Busy ? "Показать звонок" : "Начать стенограмму";
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
         Show(CallsPage.OpenButton, PrepareCall == null);

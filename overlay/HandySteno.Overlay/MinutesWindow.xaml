@@ -27,9 +27,20 @@
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
-                        <Button x:Name="NewCallButton" Click="NewCall" Content="Записать звонок" Style="{StaticResource Primary}" Visibility="Collapsed"/>
-                        <Button x:Name="OpenFileButton" Click="PickFile" Content="Открыть файл" Visibility="Collapsed"/>
-                        <Button x:Name="SettingsButton" Click="OpenSettings" Content="Настройки" Visibility="Collapsed"/>
+                        <Button x:Name="NewCallButton" Click="NewCall" Content="Начать стенограмму" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                        <Button x:Name="OpenFileButton" Click="PickFile" Visibility="Collapsed" AutomationProperties.Name="Добавить файлы">
+                            <StackPanel Orientation="Horizontal">
+                                <local:MenuIconView Icon="OpenFile" Width="20" Height="20" Margin="0,0,6,0"/>
+                                <TextBlock Text="Добавить файлы" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки" Visibility="Collapsed">
+                            <Grid Width="24" Height="24">
+                            <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24"/>
+                            <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
+                                     VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                        </Grid>
+                        </Button>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол"/>
                         <Button x:Name="MoreButton" Click="MoreMenu" Content="Ещё ▾" Margin="0,0,4,0" Visibility="Collapsed"/>

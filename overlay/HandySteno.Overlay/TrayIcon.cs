@@ -15,7 +15,6 @@ internal sealed class TrayIcon : IDisposable
     private static readonly Uri Picture = new("pack://application:,,,/HandySteno;component/app.ico");
     private readonly Func<TrayState> state;
     private readonly Action<TrayAction, Rect?, Rect?> act;
-    private Rect? selectedItem;
     private readonly HwndSource source;
     private readonly HwndSourceHook receive; // The source itself holds it weakly.
     private readonly TrayShell shell;
@@ -25,7 +24,7 @@ internal sealed class TrayIcon : IDisposable
     private string tip = "";
     private IntPtr icon;
     private long clicked;
-    private bool menuOpen, disposed;
+    private bool disposed;
 
     public TrayIcon(Func<TrayState> state, Action<TrayAction, Rect?, Rect?> act)
     {
@@ -96,12 +95,6 @@ internal sealed class TrayIcon : IDisposable
             retry.Stop();
             Draw();
         }
-        else if (message == 0x011F && menuOpen) // WM_MENUSELECT
-        {
-            var id = (uint)((long)word & 0xFFFF);
-            if (data != IntPtr.Zero && id is >= 1 and <= 4 && GetMenuItemRect(source.Handle, data, id == 4 ? 4u : id - 1, out var item))
-                selectedItem = new Rect(item.Left, item.Top, item.Right - item.Left, item.Bottom - item.Top);
-        }
         else if (message == Callback)
         {
             handled = true;
@@ -114,41 +107,11 @@ internal sealed class TrayIcon : IDisposable
                     clicked = now;
                     break;
                 case ContextMenu:
-                    ShowMenu((short)((long)word & 0xFFFF), (short)((long)word >> 16 & 0xFFFF));
+                    act(TrayAction.Menu, null, null);
                     break;
             }
         }
         return IntPtr.Zero;
-    }
-
-    /// <summary>A menu of Windows itself: keyboard, screen reader and high contrast work in it as everywhere.</summary>
-    private void ShowMenu(int x, int y)
-    {
-        if (menuOpen) return;
-        var now = state();
-        TrayAction[] actions = [TrayAction.ToggleWindow, now.MenuRecord, TrayAction.Records, TrayAction.Exit];
-        var menu = CreatePopupMenu();
-        menuOpen = true;
-        selectedItem = null;
-        try
-        {
-            const uint gray = 0x01, separator = 0x800, returnCommand = 0x100, rightButton = 0x02;
-            AppendMenu(menu, 0, 1, now.Window);
-            AppendMenu(menu, now.MenuRecord == TrayAction.None ? gray : 0, 2, now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Записать звонок" : now.Record);
-            AppendMenu(menu, 0, 3, "Все записи");
-            AppendMenu(menu, separator, 0, null);
-            AppendMenu(menu, 0, 4, now.Exit);
-            SetMenuDefaultItem(menu, 1, 0);
-            SetForegroundWindow(source.Handle); // Or a click elsewhere would not close the menu.
-            var chosen = TrackPopupMenuEx(menu, returnCommand | rightButton, x, y, source.Handle, IntPtr.Zero);
-            // The call could have ended while the menu was open.
-            if (chosen is 1 or 3 or 4 || chosen == 2 && state().MenuRecord == now.MenuRecord) act(actions[chosen - 1], selectedItem ?? DesktopFlight.TrayBounds(Bounds()), null);
-        }
-        finally
-        {
-            menuOpen = false;
-            DestroyMenu(menu);
-        }
     }
 
     private void MakeIcon(bool recording)
@@ -213,13 +176,6 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreateIconFromResourceEx(byte[] bits, uint size, bool icon, uint version, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
-    [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint position, out IconRect rect);
-    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
-    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(IntPtr menu, uint flags, nuint id, string? text);
-    [DllImport("user32.dll")] private static extern bool SetMenuDefaultItem(IntPtr menu, uint item, uint byPosition);
-    [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr window, IntPtr area);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
 }

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,24 +28,48 @@ public partial class OverlayWindow
             var theme = app.Dark ? "dark" : "light";
             DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
             menu.Close2();
-            if (menu.IsVisible || animated && !DesktopFlight.Flying)
-                throw new InvalidOperationException("Меню не вернулось к значку у часов.");
+            // It slides back toward the taskbar for a moment, then hides.
+            if (animated && !menu.IsVisible) throw new InvalidOperationException("Меню закрылось без анимации.");
+            await WaitFor(() => !menu.IsVisible, "Меню не закрылось.");
             await WaitFor(() => !DesktopFlight.Flying, "Полёт меню не закончился.");
             await Task.Delay(350);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню не открылось снова.");
+            if (IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала окно звонка раньше полёта.");
             menu.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок записи не полетел.");
-            await WaitFor(() => IsVisible && Opacity == 1, "Окно подготовки не открылось.");
+            await WaitFor(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying, "Окно подготовки не открылось.");
             DemoSnapshot.Save(this, Path.Combine(folder, $"call-prepare-{theme}.png"));
             HideCall();
             await Task.Delay(350);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню списка не открылось.");
+            menu.RecordsButton.Focus();
+            if (Minutes().IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала список раньше полёта.");
             menu.RecordsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок списка не полетел.");
-            await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1, "Список не открылся.");
+            await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1 && !DesktopFlight.Flying, "Список не открылся.");
             DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"list-menu-{theme}.png"));
+            var gear = Minutes().SettingsIcon;
+            if (Minutes().NewDot.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("На шестерёнке списка нет точки обновления.");
+            var hoverUser = RayMotion.Current.User;
+            var hoverWindows = RayMotion.Current.Windows;
+            RayMotion.Current.User = RayMotion.Current.Windows = true;
+            try
+            {
+                gear.Hover!.SetHovered(true);
+                await WaitFor(() => gear.Morph == 1, "Шестерёнка списка не превратилась в ромашку.");
+                DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-hover-{theme}.png"));
+                await WaitFor(() => gear.Live.Strength == 1 && gear.Live.Phase > .25, "Ромашка списка не ожила.");
+                DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-live-{theme}.png"));
+            }
+            finally
+            {
+                gear.Hover!.Reset();
+                RayMotion.Current.User = hoverUser;
+                RayMotion.Current.Windows = hoverWindows;
+            }
             Minutes().Hide();
             await Task.Delay(350);
             var animations = RayMotion.Current.Windows;
@@ -60,12 +84,33 @@ public partial class OverlayWindow
             await Task.Delay(400);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню настроек не открылось.");
+            menu.SettingsButton.Focus();
+            if (settings.IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала настройки раньше полёта.");
             menu.SettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок настроек не полетел.");
-            await WaitFor(() => settings.IsVisible && settings.Opacity == 1, "Настройки не открылись.");
+            await WaitFor(() => settings.IsVisible && settings.Opacity == 1 && !DesktopFlight.Flying, "Настройки не открылись.");
             settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
+            var userAnimation = RayMotion.Current.User;
+            RayMotion.Current.User = true;
+            RayMotion.Current.Windows = true;
+            try
+            {
+                settings.ResetHeaderSign();
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не превратилась в шестерёнку.");
+                DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-gear-{theme}.png"));
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 1, "Шестерёнка не превратилась в ромашку.");
+            }
+            finally
+            {
+                RayMotion.Current.User = userAnimation;
+                RayMotion.Current.Windows = animations;
+            }
+            // Every flight closes its layer: a hidden layer left open would keep the program alive.
+            if (DesktopFlight.Layers > 0) throw new InvalidOperationException($"Слоёв полёта не закрыто: {DesktopFlight.Layers}.");
             settings.UpdateScreen.DownloadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (settings.IsVisible || animated && !DesktopFlight.Flying)
                 throw new InvalidOperationException("Настройки не улетели при перезапуске.");

@@ -173,7 +173,9 @@ public sealed class RaySign : FrameworkElement
                     flight.Progress, i, rays.Length - 1);
                 var current = FlightMotion.At(flight.Row, flight.Window, flight.Target, 1 - flight.Progress).Sign;
                 rayScale = own.Width / current.Width;
-                middle = new Point(own.X - current.X, own.Y - current.Y) + (Vector)middle * rayScale;
+                // Ray offsets are in layer units; drawing happens before the sign's render transform.
+                middle = new Point((own.X - current.X) * ActualWidth / current.Width,
+                    (own.Y - current.Y) * ActualHeight / current.Height) + (Vector)middle * rayScale;
                 reach *= rayScale;
             }
             var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(1, s.Width * radius * rayScale))
