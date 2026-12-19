@@ -24,7 +24,6 @@ public partial class MinutesWindow : Window
     internal Action? PrepareCall { get; set; }
     internal Action? RecordsShown { get; set; }
     internal Action? VisibilityChanged { get; set; }
-    internal Action? ExitProgram { get; set; }
     internal Action<Button>? SettingsOpening { get; set; }
     internal Func<Rect?>? TrayTarget { get; set; }
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -857,14 +856,11 @@ public partial class MinutesWindow : Window
         Strip.CloseMenu();
         CopyChoices.IsOpen = false;
         SavePlace();
-        // A reply still on its way is no work: waiting for it would leave a hidden program behind.
-        var choice = ExitProgram == null ? CloseRecords.Hide
-            : ExitPlan.OnClose(starting(), client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
-        if (choice == CloseRecords.Ask) Dispatcher.BeginInvoke(() => app.Guard(AskToFinish));
-        else Leave(choice == CloseRecords.Exit ? ExitProgram! : Hide);
+        // The program stays near the clock; it exits only from the tray menu.
+        Leave(Hide);
     }
 
-    // #93 transitions 37 and 38: the window flies to the tray before hiding or exiting.
+    // #93 transition 38: the window flies to the tray before hiding.
     private void Leave(Action done)
     {
         if (leaving) return;
@@ -882,17 +878,5 @@ public partial class MinutesWindow : Window
             try { done(); }
             finally { if (!ending) leaving = false; }
         }
-    }
-
-    // #103 transition 64: a plain question, no animation.
-    private void AskToFinish()
-    {
-        var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
-        if (pending.Count == 0) { Leave(ExitProgram!); return; } // Finished while the close was on its way.
-        var answer = MessageBox.Show(this, ExitPlan.Question(pending), "Доделать в фоне?",
-            MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
-        // #103 transition 65: to the icon near the clock at once; the work goes on in the core.
-        if (answer == MessageBoxResult.Yes) Leave(Hide);
-        else if (answer == MessageBoxResult.No) ExitProgram?.Invoke();
     }
 }

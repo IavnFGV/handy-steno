@@ -50,6 +50,12 @@ function Close-Records($process) {
     else { [void]$process.CloseMainWindow() }
 }
 
+# Since 0.12.2 closing a window only hides it; the installer asks the program to exit by its event.
+function Stop-Program($process) {
+    try { $exit = [Threading.EventWaitHandle]::OpenExisting('Local\HandySteno-demo-exit'); [void]$exit.Set(); $exit.Dispose(); return $true }
+    catch { return $process.CloseMainWindow() }
+}
+
 function Start-Updater($old, [string]$receipt) {
     $file = Join-Path $work 'update.exe'
     Copy-Item -LiteralPath $setup -Destination $file
@@ -122,7 +128,7 @@ try {
     Start-Sleep -Milliseconds 300
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'the updater waits for the exact old process'
     $oldId = $window.Id
-    Check ($window.CloseMainWindow() -and $window.WaitForExit(30000) -and $window.ExitCode -eq 0) 'the old window exits cleanly'
+    Check ((Stop-Program $window) -and $window.WaitForExit(30000) -and $window.ExitCode -eq 0) 'the old window exits cleanly'
     Check ($worker.WaitForExit(300000)) 'silent installation finishes'
     $deadline = (Get-Date).AddSeconds(40)
     do {
@@ -140,7 +146,8 @@ try {
     Check (-not (Test-Path "$app\app\old-module.dll")) 'files of the old version are gone'
     # The topmost «updated» message would be the main window and ignores WM_CLOSE: close «Записи» as a person would.
     Close-Records $window
-    Check ($window.WaitForExit(15000)) 'the reopened program exits'
+    Check (-not $window.WaitForExit(5000)) 'closing «Записи» leaves the program near the clock'
+    Check ((Stop-Program $window) -and $window.WaitForExit(15000)) 'the reopened program exits when the installer asks'
     Check ((Run "$app\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')) -eq 0) 'the uninstallation'
     $deadline = (Get-Date).AddSeconds(20)
     while ((Test-Path "$app\unins000.exe") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }

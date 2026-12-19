@@ -88,7 +88,8 @@ public partial class App : Application
         // A plain second launch raises what is there; a taskbar task goes where it points.
         instance.OnSecondCopy(action => Dispatcher.BeginInvoke(() => Guard(() =>
         {
-            if (action == LaunchAction.Show) window?.RaiseFromSecondCopy();
+            if (action == LaunchAction.Exit) window?.ExitForInstaller();
+            else if (action == LaunchAction.Show) window?.RaiseFromSecondCopy();
             else window?.FromTaskbar(action);
         })));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");

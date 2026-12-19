@@ -48,6 +48,7 @@ public sealed class SingleInstanceTests
     [InlineData((int)LaunchAction.Prepare)]
     [InlineData((int)LaunchAction.Records)]
     [InlineData((int)LaunchAction.Recent)]
+    [InlineData((int)LaunchAction.Exit)]
     public async Task TaskbarCommandReachesRunningCopy(int command)
     {
         var action = (LaunchAction)command;

@@ -7,22 +7,14 @@ namespace HandySteno.Tests;
 public sealed class ExitAndHidingTests
 {
     [Fact]
-    public void ClosingRecordsDuringTheCallOnlyHidesThem()
+    public void ExitAsksOnlyWhenWorkIsUnfinished()
     {
-        Assert.Equal(CloseRecords.Hide, ExitPlan.OnClose(false, Phase.Live, files: true, "finishing"));
-        Assert.Equal(CloseRecords.Hide, ExitPlan.OnClose(false, Phase.Loading, false, null));
-        Assert.Equal(CloseRecords.Hide, ExitPlan.OnClose(true, Phase.Idle, false, null));
-    }
-
-    [Fact]
-    public void UnfinishedWorkAsksBeforeExit()
-    {
-        Assert.Equal(CloseRecords.Ask, ExitPlan.OnClose(false, Phase.Saving, false, null));
-        Assert.Equal(CloseRecords.Ask, ExitPlan.OnClose(false, Phase.SaveFailed, false, null));
-        Assert.Equal(CloseRecords.Ask, ExitPlan.OnClose(false, Phase.Done, files: true, null));
-        Assert.Equal(CloseRecords.Ask, ExitPlan.OnClose(false, Phase.Done, false, "finishing"));
-        Assert.Equal(CloseRecords.Exit, ExitPlan.OnClose(false, Phase.Done, false, "done"));
-        Assert.Equal(CloseRecords.Exit, ExitPlan.OnClose(false, Phase.Idle, false, null));
+        Assert.NotEmpty(ExitPlan.Pending(Phase.Saving, false, null));
+        Assert.NotEmpty(ExitPlan.Pending(Phase.SaveFailed, false, null));
+        Assert.NotEmpty(ExitPlan.Pending(Phase.Done, files: true, null));
+        Assert.NotEmpty(ExitPlan.Pending(Phase.Done, false, "finishing"));
+        Assert.Empty(ExitPlan.Pending(Phase.Done, false, "done"));
+        Assert.Empty(ExitPlan.Pending(Phase.Idle, false, null));
     }
 
     [Fact]

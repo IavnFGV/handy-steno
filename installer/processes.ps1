@@ -21,8 +21,13 @@ $running = @(Find-Running)
 if ($Stop) {
     $seen = @(Get-Content -LiteralPath $Snapshot -Encoding UTF8)
     if ($running | Where-Object { $seen -notcontains $_.Line }) { exit 64 } # Something new: ask again.
-    # A closed window lets the program save the call. Its helper process then exits by itself.
-    foreach ($item in $running) { [void]$item.Process.CloseMainWindow() }
+    # The program saves the call and exits on its exit event; its helper process then exits by itself.
+    # Before 0.12.2 there was no such event, and closing the main window did the same.
+    $asked = $false
+    foreach ($name in 'Local\HandySteno-exit', 'Local\HandySteno-demo-exit') {
+        try { $exit = [Threading.EventWaitHandle]::OpenExisting($name); [void]$exit.Set(); $exit.Dispose(); $asked = $true } catch { }
+    }
+    if (-not $asked) { foreach ($item in $running) { [void]$item.Process.CloseMainWindow() } }
     $deadline = (Get-Date).AddSeconds(60)
     while (@(Find-Running).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
     foreach ($item in @(Find-Running | Where-Object { $seen -contains $_.Line })) {

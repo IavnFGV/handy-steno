@@ -4,7 +4,8 @@ namespace HandySteno.Overlay;
 /// One running copy per user. A second launch asks the first to show its window and leaves:
 /// two copies would start two cores over the same files. The demo has a lock of its own.
 /// </summary>
-internal enum LaunchAction { Show, Prepare, Records, Recent }
+/// <remarks>Exit is set by the installer (installer/processes.ps1): closing a window only hides it.</remarks>
+internal enum LaunchAction { Show, Prepare, Records, Recent, Exit }
 
 internal sealed class SingleInstance : IDisposable
 {

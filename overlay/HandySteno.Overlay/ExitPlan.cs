@@ -2,17 +2,9 @@ using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-internal enum CloseRecords { Exit, Hide, Ask }
-
-/// <summary>What closing the window of recordings means while something is still under way.</summary>
+/// <summary>What exiting from the tray menu would cut short. Closing a window never exits: it hides to the tray.</summary>
 internal static class ExitPlan
 {
-    /// <summary>During the call itself the window only hides: the call has a window of its own.</summary>
-    public static CloseRecords OnClose(bool starting, Phase phase, bool files, string? minutes) =>
-        starting || phase is Phase.Loading or Phase.Live ? CloseRecords.Hide
-        : Pending(phase, files, minutes).Count > 0 ? CloseRecords.Ask
-        : CloseRecords.Exit;
-
     /// <summary>The work that exiting now would cut short, in words.</summary>
     public static IReadOnlyList<string> Pending(Phase phase, bool files, string? minutes)
     {
@@ -26,6 +18,6 @@ internal static class ExitPlan
 
     public static string Question(IReadOnlyList<string> pending) =>
         $"Ещё не закончено: {string.Join(", ", pending)}.\n\n" +
-        "Да — доделать в фоне: окно спрячется к значку у часов, работа продолжится.\n" +
-        "Нет — выйти сейчас.\nОтмена — остаться в окне.";
+        "Да — выйти сейчас.\n" +
+        "Нет — доделать в фоне: программа останется у значка у часов, работа продолжится.";
 }

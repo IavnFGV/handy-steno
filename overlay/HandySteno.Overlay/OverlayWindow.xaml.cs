@@ -54,7 +54,7 @@ public partial class OverlayWindow : Window
     private bool meetingDismissed, meetingHidden;
     private Rect? meetingOrigin; // the button the minutes window grows out of, once
     private string? meetingCall;
-    private bool hadCall, exitRequested, loaded;
+    private bool hadCall, exitRequested, exitConfirmed, loaded;
     private bool savingShown, finalizingCall;
     private Task gathering = Task.CompletedTask;
     private ShownWindows hiddenWindows;
@@ -763,7 +763,7 @@ public partial class OverlayWindow : Window
                 Start(this, new RoutedEventArgs());
                 break;
             case TrayAction.Stop: Stop(this, new RoutedEventArgs()); break;
-            case TrayAction.Exit: ExitProgram(); break;
+            case TrayAction.Exit: ExitFromTray(); break;
             case TrayAction.Menu: ShowTrayMenu(); break;
         }
     }
@@ -869,7 +869,6 @@ public partial class OverlayWindow : Window
         },
         RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
         VisibilityChanged = DrawTray,
-        ExitProgram = ExitProgram,
         TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
         SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
             ? SettingsSection.Update : SettingsSection.Recording),
@@ -1244,6 +1243,26 @@ public partial class OverlayWindow : Window
         Close();
     }
 
+    /// <summary>The installer asks: saves the call and exits without questions.</summary>
+    internal void ExitForInstaller()
+    {
+        exitConfirmed = true;
+        ExitProgram();
+    }
+
+    // #103 transitions 64 and 65: unfinished work asks first; "No" leaves the program working near the clock.
+    private void ExitFromTray()
+    {
+        var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
+        if (pending.Count == 0) { ExitProgram(); return; }
+        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Стенографа?",
+            yes: () => Dispatcher.BeginInvoke(() => app.Guard(() =>
+            {
+                exitConfirmed = true;
+                ExitProgram();
+            })));
+    }
+
     protected override async void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
@@ -1257,7 +1276,7 @@ public partial class OverlayWindow : Window
             else _ = Dispatcher.BeginInvoke(() => app.Guard(() => _ = CloseCall()));
             return;
         }
-        if (client.Phase == Phase.SaveFailed && MessageBox.Show(this,
+        if (client.Phase == Phase.SaveFailed && !exitConfirmed && MessageBox.Show(this,
                 "Запись ещё не сохранена. При закрытии часть звука или текста может потеряться. Закрыть окно?",
                 "Ошибка сохранения", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
